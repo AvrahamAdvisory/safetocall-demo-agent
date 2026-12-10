@@ -1,0 +1,2 @@
+# Only for --paid mode (x402 over USDC on Base). Free mode needs nothing beyond Python.
+x402[evm,requests]>=2.30,<3
