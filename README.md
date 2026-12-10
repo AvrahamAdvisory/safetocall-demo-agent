@@ -1,6 +1,8 @@
-# safetocall-demo-agent
+# <img src="https://safetocall.xyz/logo.png" alt="SafeToCall logo" width="32" height="32"> safetocall-demo-agent
 
 [![checks contracts before sending: SafeToCall](assets/pre-send-check.svg)](https://safetocall.xyz/docs)
+
+Part of [SafeToCall](https://safetocall.xyz): check the contract before your agent sends. Read-only; not an audit.
 
 A toy agent that checks a contract **before** it swaps into it or approves it, and acts on the answer:
 
