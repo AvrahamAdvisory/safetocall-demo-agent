@@ -9,6 +9,8 @@ Policy (the ten lines worth copying are in decide()):
     stop            -> refuse, print the reason and what was not checked
     caution         -> ask the human; anything but "y" means no
     no_flags_found  -> proceed, DRY RUN ONLY (prints the unsigned transaction; never signs, never sends)
+    complete: false -> the check was still running: ask again (same address, up to 2 more times, short pause).
+                       Still not finished -> a human decides (default no); it is never treated as no_flags_found
 
 Free mode (default) calls the free remote MCP tool check_contract_before_send at https://safetocall.xyz/mcp
 (no account, no key; rate-limited per IP). Standard library only.
@@ -28,12 +30,15 @@ import base64
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
 BASE_URL = os.environ.get("SAFETOCALL_URL", "https://safetocall.xyz")
 TIMEOUT_S = 90
 USER_AGENT = "safetocall-demo-agent/0.1"
+PARTIAL_RETRIES = 2        # extra calls when the answer says complete: false (the check was still running)
+PARTIAL_PAUSE_S = (1, 8)   # wait the answer's pending.retry_after_s, kept inside these bounds (default 3 s)
 
 CHAINS = {"1": 1, "ethereum": 1, "eth": 1, "8453": 8453, "base": 8453, "42161": 42161, "arbitrum": 42161,
           "10": 10, "optimism": 10, "137": 137, "polygon": 137, "56": 56, "bsc": 56, "bnb": 56}
@@ -84,6 +89,32 @@ def check_free(chain_id: int, address: str) -> dict:
     if result.get("isError"):
         raise CheckFailed(text)
     return json.loads(text)
+
+
+def is_partial(answer: dict) -> bool:
+    """True when the service says the check had not finished (complete: false). Such an answer is not a verdict to
+    act on: its not_checked says the check is still running."""
+    return answer.get("complete") is False
+
+
+def check_until_complete(check, chain_id: int, address: str, retries: int = PARTIAL_RETRIES, sleep=None) -> dict:
+    """Call `check`; while the answer is partial, pause and call again for the same address (at most `retries` more
+    times). A `stop` is returned at once, finished or not: nothing later in this agent turns a stop into a go.
+    Returns the last answer; it may still be partial, and decide() then never proceeds on its own."""
+    answer = check(chain_id, address)
+    for attempt in range(1, retries + 1):
+        if not is_partial(answer) or answer.get("verdict") == "stop":
+            break
+        pending = answer.get("pending") if isinstance(answer.get("pending"), dict) else {}
+        try:
+            pause = float(pending.get("retry_after_s", 3))
+        except (TypeError, ValueError):
+            pause = 3.0
+        pause = min(max(pause, PARTIAL_PAUSE_S[0]), PARTIAL_PAUSE_S[1])
+        print(f"  check not finished yet (complete: false); asking again in {pause:g} s ({attempt}/{retries}) ...")
+        (sleep or time.sleep)(pause)
+        answer = check(chain_id, address)
+    return answer
 
 
 def read_price(chain_id: int, address: str) -> tuple[int, dict]:
@@ -152,13 +183,16 @@ def decide(answer: dict) -> bool:
     verdict = answer.get("verdict")
     if verdict == "stop":
         return False                                              # refuse; never override in code
+    if is_partial(answer):                                        # unfinished check: never a go on its own,
+        return ask_human("The check did not finish (complete: false). Proceed anyway?")  # whatever verdict it shows
     if verdict == "caution":
         return ask_human("SafeToCall says caution. Proceed anyway?")  # a human decides, default no
     return verdict == "no_flags_found"                            # anything unknown -> refuse
 
 
 def show(answer: dict) -> None:
-    print(f"  verdict: {answer.get('verdict')}")
+    print(f"  verdict: {answer.get('verdict')}" + ("  (partial answer: the check did not finish)"
+                                                   if is_partial(answer) else ""))
     print(f"  reason:  {answer.get('reason')}")
     nc = answer.get("not_checked") or []
     print(f"  not_checked ({len(nc)} items): " + "; ".join(nc[:2]) + ("; ..." if len(nc) > 2 else ""))
@@ -186,13 +220,15 @@ def run(action: str, chain_id: int, token: str, spender: str | None, amount: int
     for role, addr in targets:
         print(f"- checking {role} {addr} ({'paid x402' if paid else 'free MCP'}) ...")
         try:
-            answer = check_paid(chain_id, addr, max_usd) if paid else check_free(chain_id, addr)
+            # paid: one call only (a second call would be a second payment); free: ask again while partial
+            answer = check_paid(chain_id, addr, max_usd) if paid else check_until_complete(check_free, chain_id, addr)
         except CheckFailed as e:
             print(f"  check failed: {e}\n  REFUSED: no answer means no transaction.")
             return 3
         show(answer)
         if not decide(answer):
-            print(f"  REFUSED: not building any transaction ({answer.get('verdict')}).")
+            print(f"  REFUSED: not building any transaction ({answer.get('verdict')}"
+                  + (", check not finished" if is_partial(answer) else "") + ").")
             return 2
     act(action, chain_id, token, spender, amount)
     print("  The service never says 'safe'; no_flags_found only means no warning signal in the checks that ran.")
