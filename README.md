@@ -13,6 +13,7 @@ A toy agent that checks a contract **before** it swaps into it or approves it, a
 | `stop` | refuses, prints the reason and what was not checked |
 | `caution` | asks the human; anything but `y` means no |
 | `no_flags_found` | proceeds, **dry run only**: prints the unsigned transaction, never signs, never sends |
+| `complete: false` (the check was still running) | asks again for the same address, up to 2 more times with a short pause; if it is still not finished, a human decides (default no). A partial answer is never treated as `no_flags_found` |
 | anything else, or the check fails | refuses (no answer means no transaction) |
 
 One file (`agent.py`), Python 3.9+, standard library only. The check is the free remote MCP tool
@@ -87,6 +88,8 @@ def decide(answer: dict) -> bool:
     verdict = answer.get("verdict")
     if verdict == "stop":
         return False                                              # refuse; never override in code
+    if is_partial(answer):                                        # unfinished check: never a go on its own,
+        return ask_human("The check did not finish (complete: false). Proceed anyway?")  # whatever verdict it shows
     if verdict == "caution":
         return ask_human("SafeToCall says caution. Proceed anyway?")  # a human decides, default no
     return verdict == "no_flags_found"                            # anything unknown -> refuse
@@ -132,7 +135,8 @@ python -m unittest discover -s tests -v
 ```
 
 Offline (no network, no keys): stop refuses, caution defaults to no, unknown verdicts refuse, a failed check
-refuses, `no_flags_found` only prints a dry run, the approve calldata encoding, and the paid cap refuses before
+refuses, a partial answer (`complete: false`) is asked again at most twice and never proceeds on its own,
+`no_flags_found` only prints a dry run, the approve calldata encoding, and the paid cap refuses before
 signing.
 
 ## What this is not
