@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import sys
+import time
 import unittest
 import urllib.error
 from email.message import Message
@@ -10,7 +11,19 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent  # noqa: E402
+from signing import TEST_SIGNER, signed  # noqa: E402
+
+REAL_TRUST = agent.answer_trust
+
+
+def setUpModule():
+    """Answers of these tests are signed here, as the service does (class Trust checks the real rule)."""
+    patch = mock.patch.object(agent, "answer_trust", lambda a, chain, address, **_kw: REAL_TRUST(
+        signed(a, chain, address), chain, address, expected_signer=TEST_SIGNER))
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
 
 TOKEN = "0x" + "11" * 20
 SPENDER = "0x" + "22" * 20
@@ -208,6 +221,28 @@ class PaidCap(unittest.TestCase):
                 mock.patch.dict("os.environ", {}, clear=True), mock.patch("sys.stdout", io.StringIO()):
             with self.assertRaisesRegex(agent.CheckFailed, "SAFETOCALL_PAYER_KEY"):
                 agent.check_paid(1, TOKEN, 0.05)
+
+
+class Trust(unittest.TestCase):
+    def test_only_a_recent_signed_unchanged_answer_is_used(self):
+        with mock.patch.object(agent, "answer_trust", REAL_TRUST):
+            why = lambda a: agent.why_not_used(a, 1, TOKEN, TEST_SIGNER)  # noqa: E731
+            good = signed(answer("no_flags_found"), 1, TOKEN)
+            self.assertIsNone(why(good))
+            self.assertIsNotNone(agent.why_not_used(good, 1, TOKEN))      # another signer than the service
+            for bad in (answer("no_flags_found"), {**good, "reason": "changed"}, signed(answer("caution"), 1, SPENDER),
+                        signed(answer("caution"), 8453, TOKEN),
+                        signed(answer("caution"), 1, TOKEN, signed_at=time.time() - 660)):
+                self.assertIsNotNone(why(bad))
+            self.assertIsNone(why(answer("stop")))                        # decide() refuses it in any case
+
+    def test_unsigned_answer_builds_nothing(self):
+        out = io.StringIO()
+        with mock.patch.object(agent, "answer_trust", REAL_TRUST), mock.patch("sys.stdout", out), \
+                mock.patch.object(agent, "check_free", return_value=answer("no_flags_found")):
+            self.assertEqual(agent.run("swap", 1, TOKEN, None, 5, False, 0.05), 3)
+        self.assertIn("the answer was not used", out.getvalue())
+        self.assertNotIn("DRY RUN", out.getvalue())
 
 
 if __name__ == "__main__":

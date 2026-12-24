@@ -16,12 +16,14 @@ A toy agent that checks a contract **before** it swaps into it or approves it, a
 | `complete: false` (the check was still running) | asks again for the same address, up to 2 more times with a short pause; if it is still not finished, a human decides (default no). A partial answer is never treated as `no_flags_found` |
 | anything else, or the check fails | refuses (no answer means no transaction) |
 
-One file (`agent.py`), Python 3.9+, standard library only. The check is the free remote MCP tool
+One file (`agent.py`), Python 3.10+ and the small `safetocall` package (no dependencies of its own), used to check
+the signature of every answer on your machine: an unsigned or changed answer, or one older than 10 minutes, is refused. The check is the free remote MCP tool
 `check_contract_before_send` at `https://safetocall.xyz/mcp`: no account, no key.
 
 ```bash
 git clone https://github.com/AvrahamAdvisory/safetocall-demo-agent
 cd safetocall-demo-agent
+pip install -r requirements.txt
 python agent.py demo
 ```
 

@@ -13,7 +13,8 @@ Policy (the ten lines worth copying are in decide()):
                        Still not finished -> a human decides (default no); it is never treated as no_flags_found
 
 Free mode (default) calls the free remote MCP tool check_contract_before_send at https://safetocall.xyz/mcp
-(no account, no key; rate-limited per IP). Standard library only.
+(no account, no key; rate-limited per IP). The signature of every answer is checked here with the `safetocall` package
+(`pip install -r requirements.txt`; no dependencies of its own).
 
 Paid mode (--paid, off by default) calls GET /v1/check over x402 (USDC on Base) for the full answer. It reads the
 price from the 402 first and refuses to pay above --max-usd (default 0.05, hard ceiling 0.10). It needs
@@ -33,6 +34,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+from safetocall import answer_trust
 
 BASE_URL = os.environ.get("SAFETOCALL_URL", "https://safetocall.xyz")
 TIMEOUT_S = 90
@@ -178,6 +181,16 @@ def ask_human(question: str) -> bool:
     return reply.strip().lower() in ("y", "yes")
 
 
+def why_not_used(answer: dict, chain_id: int, address: str, expected_signer: str | None = None) -> str | None:
+    """Why this answer may not be acted on: it is not signed by SafeToCall for this chain and address, it was changed,
+    or it is older than 10 minutes. None = it may. Checked here, no request. A stop and an unfinished answer are left
+    to decide(): neither one lets the agent go on by itself."""
+    if answer.get("verdict") == "stop" or is_partial(answer):
+        return None
+    trust = answer_trust(answer, chain_id, address, expected_signer=expected_signer)
+    return None if trust["ok"] else trust["reason"]
+
+
 def decide(answer: dict) -> bool:
     """The whole policy. Returns True only if the agent may build the (dry-run) transaction."""
     verdict = answer.get("verdict")
@@ -226,6 +239,10 @@ def run(action: str, chain_id: int, token: str, spender: str | None, amount: int
             print(f"  check failed: {e}\n  REFUSED: no answer means no transaction.")
             return 3
         show(answer)
+        problem = why_not_used(answer, chain_id, addr)
+        if problem:
+            print(f"  REFUSED: the answer was not used ({problem}).")
+            return 3
         if not decide(answer):
             print(f"  REFUSED: not building any transaction ({answer.get('verdict')}"
                   + (", check not finished" if is_partial(answer) else "") + ").")
