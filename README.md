@@ -3,7 +3,7 @@
 [![checks contracts before sending: SafeToCall](assets/pre-send-check.svg)](https://safetocall.xyz/docs)
 
 Part of [SafeToCall](https://safetocall.xyz): token and contract risk check for AI agents before a swap, approval or
-deposit: honeypot and rug-pull signals (simulated buy/sell, taxes, owner powers), recent proxy upgrades, queued
+deposit: honeypot and rug-pull signals (owner powers; on Ethereum, Base and Arbitrum also a simulated buy/sell and taxes), recent proxy upgrades, queued
 timelock changes, who can change the contract. Read-only. Not an audit; every answer lists `not_checked[]`.
 
 A toy agent that checks a contract **before** it swaps into it or approves it, and acts on the answer:
@@ -29,7 +29,7 @@ python agent.py demo
 
 ## Use it for
 
-- **Check a token before a swap** - simulated buy and sell, buy/sell tax, owner powers: [safetocall.xyz/check/before-swap](https://safetocall.xyz/check/before-swap)
+- **Check a token before a swap** - owner powers; on Ethereum, Base and Arbitrum also a simulated buy and sell and taxes: [safetocall.xyz/check/before-swap](https://safetocall.xyz/check/before-swap)
 - **Is this token a honeypot?** - if the simulated sell reverts, the verdict is `stop`: [safetocall.xyz/check/honeypot](https://safetocall.xyz/check/honeypot)
 - **Rug pull check** - what the owner can still do (mint, pause, blacklist, change fees) and the liquidity: [safetocall.xyz/check/rug-pull](https://safetocall.xyz/check/rug-pull)
 - **Token risk check for an AI agent**: [safetocall.xyz/check/token-risk](https://safetocall.xyz/check/token-risk)
@@ -144,7 +144,7 @@ signing.
 ## What this is not
 
 SafeToCall is a read-only check of public chain data: recent code changes (proxy upgrades), queued timelock changes,
-who can change the contract, and for tokens a simulated buy/sell, taxes and owner powers. It is **not an audit**, not
+who can change the contract, and for tokens owner powers and, on Ethereum, Base and Arbitrum only, a simulated buy/sell and taxes. It is **not an audit**, not
 financial advice, and it never says a contract is safe: `no_flags_found` means no warning signal in the checks that ran, and every answer
 lists what was not checked. This demo never signs or sends a transaction.
 
